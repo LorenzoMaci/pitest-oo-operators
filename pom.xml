@@ -8,7 +8,7 @@
        basato su PITest con operatori innovativi". -->
   <groupId>it.unict.tesi</groupId>
   <artifactId>pitest-oo-operators</artifactId>
-  <version>0.1.0</version>
+  <version>0.2.0</version>
   <packaging>jar</packaging>
   <name>pitest-oo-operators</name>
   <description>Operatori di mutazione object-oriented per PITest 1.15</description>

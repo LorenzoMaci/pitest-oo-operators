@@ -61,6 +61,10 @@ final class SutIndex {
     final List<String> interfaces;
     /** descrittore del costruttore -> modificatori di accesso. */
     final Map<String, Integer> constructors = new TreeMap<>();
+    /** metodi dichiarati (nome + descrittore, costruttori esclusi) -> modificatori. */
+    final Map<String, Integer> methods = new TreeMap<>();
+    /** campi dichiarati (nome) -> modificatori. */
+    final Map<String, Integer> fields = new TreeMap<>();
 
     ClassFacts(String name, int access, String superName, String[] interfaces) {
       this.name = name;
@@ -211,6 +215,42 @@ final class SutIndex {
     return classOk && ctorOk;
   }
 
+  /**
+   * Le classi del SUT il cui padre diretto e' {@code parent}, in ordine
+   * alfabetico (astratte comprese: e' chi le usa a decidere).
+   */
+  List<String> directSubclassesOf(String parent) {
+    return classes.values().stream()
+        .filter(f -> parent.equals(f.superName))
+        .map(f -> f.name)
+        .sorted()
+        .collect(Collectors.toList());
+  }
+
+  /**
+   * La classe del SUT che dichiara il metodo {@code nameAndDesc}, cercata
+   * risalendo i padri a partire da {@code start}; {@code null} se la catena
+   * esce dal SUT senza trovarlo (metodo di Object o di una libreria).
+   */
+  ClassFacts declaringMethod(String start, String nameAndDesc) {
+    for (ClassFacts f = classes.get(start); f != null; f = classes.get(f.superName)) {
+      if (f.methods.containsKey(nameAndDesc)) {
+        return f;
+      }
+    }
+    return null;
+  }
+
+  /** Come {@link #declaringMethod}, per un campo (cercato per nome). */
+  ClassFacts declaringField(String start, String name) {
+    for (ClassFacts f = classes.get(start); f != null; f = classes.get(f.superName)) {
+      if (f.fields.containsKey(name)) {
+        return f;
+      }
+    }
+    return null;
+  }
+
   static String packageOf(String internalName) {
     int i = internalName.lastIndexOf('/');
     return i < 0 ? "" : internalName.substring(0, i);
@@ -262,9 +302,20 @@ final class SutIndex {
       @Override
       public MethodVisitor visitMethod(int access, String name, String descriptor,
           String signature, String[] exceptions) {
-        if ("<init>".equals(name) && (access & Opcodes.ACC_SYNTHETIC) == 0) {
-          holder[0].constructors.put(descriptor, access);
+        if ("<init>".equals(name)) {
+          if ((access & Opcodes.ACC_SYNTHETIC) == 0) {
+            holder[0].constructors.put(descriptor, access);
+          }
+        } else if (!"<clinit>".equals(name)) {
+          holder[0].methods.put(name + descriptor, access);
         }
+        return null;
+      }
+
+      @Override
+      public org.pitest.reloc.asm.FieldVisitor visitField(int access, String name,
+          String descriptor, String signature, Object value) {
+        holder[0].fields.put(name, access);
         return null;
       }
     }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
