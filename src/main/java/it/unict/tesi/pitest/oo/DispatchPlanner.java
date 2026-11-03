@@ -57,9 +57,6 @@ import org.pitest.reloc.asm.tree.VarInsnNode;
  *   <li>il corpo trapiantato e' diverso da quello che C ha gia' (altrimenti il
  *       mutante sarebbe equivalente per costruzione).</li>
  * </ol>
- * Inoltre C.m non deve contenere blocchi try/catch: e' un vincolo tecnico della
- * sostituzione in streaming (vedi {@link SiblingDispatchMutator}).
- *
  * <p>Nel corpo trapiantato i riferimenti a membri ereditati scritti con
  * proprietario S (javac scrive {@code getSquare()} come
  * {@code invokevirtual S.getSquare}) vengono riscritti con proprietario C. La
@@ -121,6 +118,8 @@ final class DispatchPlanner {
 
   /** chiave del metodo (nome + descrittore) -> donatori in ordine alfabetico. */
   private final Map<String, List<Donor>> plans = new HashMap<>();
+  /** chiave del metodo -> istruzione a cui ancorare il mutante (vedi {@link #anchorOf}). */
+  private final Map<String, Integer> anchors = new HashMap<>();
 
   private DispatchPlanner(SutIndex index, String c) {
     SutIndex.ClassFacts cf = index.facts(c);
@@ -145,8 +144,10 @@ final class DispatchPlanner {
             .filter(d -> !fingerprint(d.template).equals(fingerprint(m.instructions)))
             .ifPresent(donors::add);
       }
-      if (!donors.isEmpty()) {
+      int anchor = anchor(m);
+      if (!donors.isEmpty() && anchor >= 0) {
         plans.put(key, donors);
+        anchors.put(key, anchor);
       }
     }
   }
@@ -162,13 +163,59 @@ final class DispatchPlanner {
     return plans.getOrDefault(methodName + methodDesc, Collections.emptyList());
   }
 
+  /**
+   * Posizione (contando solo le istruzioni vere, senza etichette, righe e
+   * frame) della prima istruzione di C.m che non appartiene alle
+   * {@code assert} iniziali del metodo. Il mutante viene registrato li':
+   * PITest scarta di proposito i mutanti che cadono dentro un'asserzione
+   * (filtro standard), e in JPacman tutti i {@code nextAiMove} iniziano con
+   * {@code assert hasSquare()}. -1 se il metodo e' fatto solo di asserzioni.
+   */
+  int anchorOf(String methodName, String methodDesc) {
+    return anchors.getOrDefault(methodName + methodDesc, -1);
+  }
+
+  static int anchor(MethodNode m) {
+    int ordinal = 0;
+    AbstractInsnNode i = m.instructions.getFirst();
+    while (i != null) {
+      if (i.getOpcode() < 0) {
+        i = i.getNext();
+        continue;
+      }
+      AbstractInsnNode next = nextReal(i);
+      boolean assertStart = i instanceof FieldInsnNode
+          && ASSERTIONS_FIELD.equals(((FieldInsnNode) i).name)
+          && next instanceof JumpInsnNode && next.getOpcode() == Opcodes.IFNE;
+      if (!assertStart) {
+        return ordinal;
+      }
+      // salta fino all'etichetta di fine asserzione, contando le istruzioni
+      LabelNode end = ((JumpInsnNode) next).label;
+      while (i != null && i != end) {
+        if (i.getOpcode() >= 0) {
+          ordinal++;
+        }
+        i = i.getNext();
+      }
+    }
+    return -1;
+  }
+
+  private static AbstractInsnNode nextReal(AbstractInsnNode i) {
+    AbstractInsnNode n = i.getNext();
+    while (n != null && n.getOpcode() < 0) {
+      n = n.getNext();
+    }
+    return n;
+  }
+
   // ---------------------------------------------------------- chi puo' ricevere
 
   private static boolean isReceiver(SutIndex index, String parent, MethodNode m) {
     int excluded = Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE
         | Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE | Opcodes.ACC_PRIVATE;
-    if ((m.access & excluded) != 0 || m.name.startsWith("<")
-        || !m.tryCatchBlocks.isEmpty() || m.instructions.size() == 0) {
+    if ((m.access & excluded) != 0 || m.name.startsWith("<") || m.instructions.size() == 0) {
       return false;
     }
     // deve ridefinire un metodo ereditato (dispatch polimorfico)

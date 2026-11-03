@@ -1,9 +1,6 @@
 package it.unict.tesi.pitest.oo.dispatch;
 
-/**
- * Donatore valido con try/catch; non puo' ricevere (il suo corpo ha un
- * try/catch: vincolo tecnico della sostituzione in streaming).
- */
+/** Donatore e ricevente con try/catch: il blocco va copiato o scartato correttamente. */
 public class Careful extends Robot {
   @Override
   public String plan(int x) {

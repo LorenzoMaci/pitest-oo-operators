@@ -61,6 +61,7 @@ class SiblingDispatchMutatorTest {
   @Test
   void generatesExactlyTheExpectedDonors() {
     Map<String, List<String>> m = donorsByClass();
+    assertThat(m.get("Careful")).containsExactly("Clone", "Runner", "Stranger", "Twin", "Walker");
     List<String> all = java.util.Arrays.asList(
         "Careful", "Clone", "Runner", "Stranger", "Twin", "Walker");
     assertThat(m.get("Walker")).containsExactly("Careful", "Clone", "Runner", "Stranger", "Twin");
@@ -73,7 +74,7 @@ class SiblingDispatchMutatorTest {
     assertThat(m.get("Twin")).containsExactly("Careful", "Runner", "Stranger", "Walker");
     assertThat(m.get("other.Stranger"))
         .containsExactly("Careful", "Clone", "Runner", "Twin", "Walker");
-    assertThat(m.values().stream().mapToInt(List::size).sum()).isEqualTo(47);
+    assertThat(m.values().stream().mapToInt(List::size).sum()).isEqualTo(52);
   }
 
   @Test
@@ -84,8 +85,7 @@ class SiblingDispatchMutatorTest {
   }
 
   @Test
-  void neverMutatesTryCatchBodiesTheParentOrUnsharedMethods() {
-    assertThat(mutationsOf("Careful")).isEmpty(); // try/catch nel corpo
+  void neverMutatesTheParentOrUnsharedMethods() {
     assertThat(mutationsOf("Robot")).isEmpty(); // il padre non ha un padre del SUT
     // hello e' ridefinito solo da Runner: nessuna sorella lo implementa
     assertThat(mutationsOf("Runner")).extracting(MutationDetails::getMethod)
@@ -123,7 +123,7 @@ class SiblingDispatchMutatorTest {
         checked++;
       }
     }
-    assertThat(checked).isEqualTo(47);
+    assertThat(checked).isEqualTo(52);
   }
 
   @Test
@@ -141,6 +141,20 @@ class SiblingDispatchMutatorTest {
   void tryCatchOfTheDonorIsCopiedToo() throws Exception {
     assertThat(plan("Sleeper", "Careful", 0)).isEqualTo("zero");
     assertThat(plan("Sleeper", "Careful", 5)).isEqualTo("careful2");
+  }
+
+  @Test
+  void receiverTryCatchIsDroppedWithItsBody() throws Exception {
+    assertThat(plan("Careful", "Walker", 2)).isEqualTo("walk3");
+  }
+
+  @Test
+  void mutantIsAnchoredAfterTheLeadingAssertion() {
+    // in Walker la prima istruzione e' il controllo dell'assert: il mutante
+    // deve stare dopo, altrimenti il filtro standard di PITest lo scarterebbe
+    MutationDetails onWalker = mutationsOf("Walker").get(0);
+    MutationDetails onClone = mutationsOf("Clone").get(0);
+    assertThat(onWalker.getInstructionIndex()).isGreaterThan(onClone.getInstructionIndex());
   }
 
   @Test
