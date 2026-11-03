@@ -57,6 +57,7 @@ import org.pitest.reloc.asm.tree.VarInsnNode;
  *   <li>il corpo trapiantato e' diverso da quello che C ha gia' (altrimenti il
  *       mutante sarebbe equivalente per costruzione).</li>
  * </ol>
+ *
  * <p>Nel corpo trapiantato i riferimenti a membri ereditati scritti con
  * proprietario S (javac scrive {@code getSquare()} come
  * {@code invokevirtual S.getSquare}) vengono riscritti con proprietario C. La
@@ -497,8 +498,15 @@ final class DispatchPlanner {
         sb.append(d.name).append(d.desc).append(java.util.Arrays.toString(d.bsmArgs));
       } else if (i instanceof LdcInsnNode) {
         sb.append(((LdcInsnNode) i).cst);
-      } else if (i instanceof TableSwitchInsnNode || i instanceof LookupSwitchInsnNode) {
-        sb.append("switch@").append(sb.length()); // mai considerati identici
+      } else if (i instanceof TableSwitchInsnNode) {
+        TableSwitchInsnNode t = (TableSwitchInsnNode) i;
+        sb.append(t.min).append("..").append(t.max).append(" L")
+            .append(ids.computeIfAbsent(t.dflt, k -> ids.size()));
+        t.labels.forEach(l -> sb.append(" L").append(ids.computeIfAbsent(l, k -> ids.size())));
+      } else if (i instanceof LookupSwitchInsnNode) {
+        LookupSwitchInsnNode t = (LookupSwitchInsnNode) i;
+        sb.append(t.keys).append(" L").append(ids.computeIfAbsent(t.dflt, k -> ids.size()));
+        t.labels.forEach(l -> sb.append(" L").append(ids.computeIfAbsent(l, k -> ids.size())));
       } else if (i instanceof MultiANewArrayInsnNode) {
         sb.append(((MultiANewArrayInsnNode) i).desc);
       }
